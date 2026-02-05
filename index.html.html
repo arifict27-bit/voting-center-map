@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <title>ভোট কেন্দ্র ওয়েব অ্যাপ (ডেমো)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; }
+    #app { display: grid; grid-template-columns: 340px 1fr; height: 100vh; }
+    #sidebar {
+      padding: 12px;
+      border-right: 1px solid #ddd;
+      overflow-y: auto;
+      background: #fafafa;
+    }
+    #map { height: 100%; }
+    h2 { margin-top: 0; }
+    select, input {
+      width: 100%;
+      padding: 8px;
+      margin-bottom: 10px;
+      box-sizing: border-box;
+    }
+    .meta { font-size: 12px; color: #555; margin-bottom: 10px; }
+    .center-item {
+      padding: 8px;
+      border: 1px solid #eee;
+      border-radius: 10px;
+      background: white;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .center-item:hover { background: #f0f7ff; }
+    .distance { font-size: 12px; color: #555; margin-top: 4px; }
+    .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#eee; margin-left:6px; }
+    .row { display:flex; gap:8px; }
+    .row > * { flex:1; }
+    button {
+      width:100%;
+      padding:10px;
+      border:1px solid #ddd;
+      background:white;
+      border-radius:10px;
+      cursor:pointer;
+    }
+    button:hover { background:#f7f7f7; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="sidebar">
+      <h2>ভোট কেন্দ্র</h2>
+      <div class="meta">ডাটা সোর্স: My Maps KML → CSV (মোট 86টি পয়েন্ট)</div>
+
+      <label>ইউনিয়ন / নোডাল পয়েন্ট</label>
+      <select id="nodalSelect"></select>
+
+      <div class="row">
+        <div>
+          <label>সার্চ কেন্দ্র</label>
+          <input id="searchBox" placeholder="কেন্দ্রের নাম লিখুন" />
+        </div>
+        <div>
+          <label>Sort</label>
+          <select id="sortSelect">
+            <option value="distance">দূরত্ব (ছোট→বড়)</option>
+            <option value="centerNo">কেন্দ্র নং</option>
+            <option value="name">নাম</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="fitBtn">সব পয়েন্ট দেখাও (Fit to bounds)</button>
+
+      <div id="centerList" style="margin-top:10px;"></div>
+    </div>
+
+    <div id="map"></div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // ✅ আপনার CSV (voting_centers_from_mymaps_3.csv) থেকে অটো-এক্সট্র্যাক্ট করা ডাটা
+    const data = [
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 1,
+    "name": "কড়ইতলা সোনাখালী গগন মেমোরিয়াল মাধ্যমিক বিদ্যালয়, কড়ইতলা",
+    "lat": 22.15906,
+    "lon": 90.13696,
+    "distance": 1.016
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 2,
+    "name": "কড়ইতলা সরকারি প্রাথমিক বিদ্যালয়, কড়ইতলা",
+    "lat": 22.15929,
+    "lon": 90.13699,
+    "distance": 1.035
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 3,
+    "name": "বরগুনা সরকারি মহিলা কলেজ, চরকলোনী",
+    "lat": 22.1599,
+    "lon": 90.12763,
+    "distance": 0.817
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 4,
+    "name": "পুলিশ লাইন হাই স্কুল (নতুন ভবন), পুলিশ লাইন",
+    "lat": 22.15274,
+    "lon": 90.13273,
+    "distance": 0.306
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 5,
+    "name": "পুলিশ লাইন হাই স্কুল (পুরাতন ভবন),  পুলিশ লাইন",
+    "lat": 22.15226,
+    "lon": 90.13305,
+    "distance": 0.345
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 6,
+    "name": "নুরে হেরা দাখিল মাদ্রাসা, ক্রোক",
+    "lat": 22.15387,
+    "lon": 90.11068,
+    "distance": 1.968
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 7,
+    "name": "বরগুনা সরকারি বালিকা মাধ্যমিক বিদ্যালয়, বরগুনা",
+    "lat": 22.15767,
+    "lon": 90.12051,
+    "distance": 1.095
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 8,
+    "name": "বরগুনা আদর্শ বালিকা মাধ্যমিক বিদ্যালয়, বরগুনা",
+    "lat": 22.15898,
+    "lon": 90.11787,
+    "distance": 1.403
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 9,
+    "name": "বরগুনা সরকারি কলেজ, বরগুনা",
+    "lat": 22.15746,
+    "lon": 90.11347,
+    "distance": 1.755
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 27,
+    "name": "দক্ষিন মনসাতলী  সরকারি প্রাথমিক বিদ্যালয়, দক্ষিন মনসাতলী",
+    "lat": 22.16498,
+    "lon": 90.1223,
+    "distance": 1.555
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 29,
+    "name": "ধূপতী মনসাতলী  সরকারি প্রাথমিক বিদ্যালয়, ধূপতী",
+    "lat": 22.15853,
+    "lon": 90.12441,
+    "distance": 0.841
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 30,
+    "name": "পূর্ব ধূপতী সরকারি প্রাথমিক বিদ্যালয়, ধূপতী",
+    "lat": 22.18642,
+    "lon": 90.14208,
+    "distance": 3.946
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 55,
+    "name": "হাজারবিঘা সরকারি প্রাথমিক বিদ্যালয়,  হাজারবিঘা",
+    "lat": 22.14179,
+    "lon": 90.16628,
+    "distance": 3.956
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 56,
+    "name": "ছোট লবনগোলা হাজারবিঘা মাধ্যমিক বিদ্যালয়, হাজারবিঘা",
+    "lat": 22.14184,
+    "lon": 90.16604,
+    "distance": 3.931
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 62,
+    "name": "পোটকাখালী সরকারি প্রাথমিক বিদ্যালয়, পোটকাখালী",
+    "lat": 22.15746,
+    "lon": 90.08733,
+    "distance": 4.4
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 63,
+    "name": "বড়ইতলা সরকারি প্রাথমিক বিদ্যালয়, বড়ইতলা",
+    "lat": 22.14992,
+    "lon": 90.06717,
+    "distance": 6.454
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 76,
+    "name": "বৈঠাকাটা শিশু কল্যান আদর্শ সরকারি প্রাথমিক বিদ্যালয়, বৈঠাকাটা",
+    "lat": 22.14165,
+    "lon": 90.10512,
+    "distance": 2.825
+  },
+  {
+    "nodal": "কারিগরি প্রশিষণ কেন্দ্র",
+    "centerNo": 77,
+    "name": "ঢলুয়া সরকারি প্রাথমিক বিদ্যালয়, ঢলুয়া",
+    "lat": 22.14379,
+    "lon": 90.09377,
+    "distance": 3.84
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 21,
+    "name": "দক্ষিন খাজুরতলা সরকারি  প্রাথমিক বিদ্যালয়, দক্ষিন খাজুরতলা",
+    "lat": 22.17366,
+    "lon": 90.10533,
+    "distance": 6.392
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 22,
+    "name": "খাজুরতলা সরকারি প্রাথমিক বিদ্যালয়, খাজুরতলা",
+    "lat": 22.18072,
+    "lon": 90.11408,
+    "distance": 5.338
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 23,
+    "name": "লাকুরতলা সরকারি প্রাথমিক বিদ্যালয়, দক্ষিন লাকুরতলা",
+    "lat": 22.17729,
+    "lon": 90.12823,
+    "distance": 5.461
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 24,
+    "name": "লাকুরতলা সোনার বাংলা মাধ্যমিক বিদ্যালয়, \nউত্তর লাকুরতলা",
+    "lat": 22.196,
+    "lon": 90.1189,
+    "distance": 3.569
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 25,
+    "name": "উত্তর আমতলী সরকারি প্রাথমিক বিদ্যালয়, আমতলী",
+    "lat": 22.20077,
+    "lon": 90.10601,
+    "distance": 3.776
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 26,
+    "name": "গৌরীচন্না নওয়াব সলিমুল্লাহ মাধ্যমিক বিদ্যালয়, গৌরীচন্না",
+    "lat": 22.21344,
+    "lon": 90.11287,
+    "distance": 2.284
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 28,
+    "name": "মনসাতলী সরকারি প্রাথমিক বিদ্যালয়, মনসাতলী",
+    "lat": 22.17694,
+    "lon": 90.12821,
+    "distance": 5.5
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 31,
+    "name": "ছোট গৌরীচন্না মাধ্যমিক বিদ্যালয়, ছোট গৌরীচন্না",
+    "lat": 22.238,
+    "lon": 90.12761,
+    "distance": 1.319
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 32,
+    "name": "ছোট গৌরীচন্না খানবাড়ী সরকারি প্রাথমিক বিদ্যালয়, ছোট গৌরীচন্না",
+    "lat": 22.2253,
+    "lon": 90.12932,
+    "distance": 0.144
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 33,
+    "name": "গিলাতলী সরকারি প্রাথমিক বিদ্যালয়, গিলাতলী",
+    "lat": 22.21408,
+    "lon": 90.13669,
+    "distance": 1.525
+  },
+  {
+    "nodal": "ফুলঝুড়ি ইউনিয়ন পরিষদ",
+    "centerNo": 34,
+    "name": "পশ্চিম গুদিঘাটা সরকারি প্রাথমিক বিদ্যালয়, পশ্চিম গুদিঘাটা",
+    "lat": 22.21753,
+    "lon": 90.14684,
+    "distance": 1.983
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 12,
+    "name": "বাওয়ালকর ডি কে মাধ্যমিক বিদ্যালয়, বাওয়ালকর",
+    "lat": 22.18153,
+    "lon": 90.07963,
+    "distance": 5.763
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 13,
+    "name": "চালিতাতলা কে.বি মাধ্যমিক বিদ্যালয়, চালিতাতলা",
+    "lat": 22.1748,
+    "lon": 90.08864,
+    "distance": 6.583
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 14,
+    "name": "ফুলতলা সরকারি প্রাথমিক বিদ্যালয়, ফুলতলা",
+    "lat": 22.16553,
+    "lon": 90.09178,
+    "distance": 7.652
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 15,
+    "name": "কাহারমুদাবাদ সরকারি প্রাথমিক বিদ্যালয়, কাহারমুদাবাদ",
+    "lat": 22.2019,
+    "lon": 90.09394,
+    "distance": 3.812
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 16,
+    "name": "ফুলঝুড়ি বহুমুখী মাধ্যমিক বিদ্যালয়, ফুলঝুড়ি, পাতাকাটা",
+    "lat": 22.2135,
+    "lon": 90.07571,
+    "distance": 2.238
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 17,
+    "name": "উত্তর পাতাকাটা সরকারি প্রাথমিক বিদ্যালয়, পাতাকাটা",
+    "lat": 22.20574,
+    "lon": 90.06203,
+    "distance": 3.545
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 18,
+    "name": "তেতুলবাড়িয়া মাধ্যমিক বিদ্যালয়, তেতুলবাড়িয়া",
+    "lat": 22.19601,
+    "lon": 90.0389,
+    "distance": 5.872
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 19,
+    "name": "গুলিশাখালী সরকারি প্রাথমিক বিদ্যালয়, গুলিশাখালী",
+    "lat": 22.19108,
+    "lon": 90.04421,
+    "distance": 5.924
+  },
+  {
+    "nodal": "বদরখালী ইউনিয়ন পরিষদ কমপ্লেক্স",
+    "centerNo": 20,
+    "name": "ডেমা গুলিশাখালী হাকিমিয়া  মাধ্যমিক বিদ্যালয়, ডেমা",
+    "lat": 22.18328,
+    "lon": 90.06074,
+    "distance": 5.885
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 10,
+    "name": "বরগুনা জেলা স্কুল, বরগুনা হাই স্কুল সড়ক",
+    "lat": 22.15603,
+    "lon": 90.12259,
+    "distance": 0.48
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 11,
+    "name": "বরগুনা সরকারি প্রাথমিক বিদ্যালয়, বরগুনা হাই স্কুল সড়ক",
+    "lat": 22.15587,
+    "lon": 90.12226,
+    "distance": 0.479
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 52,
+    "name": "রায়েরতবক সরকারি প্রাথমিক বিদ্যালয়, রায়েরতবক",
+    "lat": 22.09763,
+    "lon": 90.12014,
+    "distance": 6.07
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 71,
+    "name": "দক্ষিন বাশবুনিয়া সরকারি প্রাথমিক বিদ্যালয়, দক্ষিন বাশবুনিয়া",
+    "lat": 22.12812,
+    "lon": 90.12329,
+    "distance": 2.666
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 72,
+    "name": "কালীরতবক দাখিল মাদ্রাসা, কালীরতবক",
+    "lat": 22.12097,
+    "lon": 90.12866,
+    "distance": 3.485
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 73,
+    "name": "পাজড়াভাঙ্গা সরকারি প্রাথমিক বিদ্যালয়, পাজড়াভাঙ্গা",
+    "lat": 22.13802,
+    "lon": 90.05022,
+    "distance": 7.803
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 79,
+    "name": "জেলখানা সরকারি প্রাথমিক বিদ্যালয়, জেলখানা",
+    "lat": 22.15862,
+    "lon": 90.12441,
+    "distance": 0.728
+  },
+  {
+    "nodal": "বাশবুনিয়া মাধ্যমিক বিদ্যালয়",
+    "centerNo": 80,
+    "name": "চালিতাতলী মাধ্যমিক বিদ্যালয়, চালিতাতলী",
+    "lat": 22.07327,
+    "lon": 90.09657,
+    "distance": 9.221
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 64,
+    "name": "মোল্লারহোড়া সরকারি প্রাথমিক বিদ্যালয়, মোল্লারহোড়া",
+    "lat": 22.13044,
+    "lon": 90.04009,
+    "distance": 5.968
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 65,
+    "name": "কদমতলা সরকারি প্রাথমিক বিদ্যালয়, কদমতলা",
+    "lat": 22.11715,
+    "lon": 90.04179,
+    "distance": 4.602
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 66,
+    "name": "এফ.ডি কাঠালতলী  সরকারি  প্রাথমিক বিদ্যালয়, ফুলঢলুয়া",
+    "lat": 22.12328,
+    "lon": 90.06145,
+    "distance": 4.546
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 67,
+    "name": "দক্ষিন লেমুয়া সরকারি প্রাথমিক বিদ্যালয়, দক্ষিন লেমুয়া",
+    "lat": 22.12565,
+    "lon": 90.07906,
+    "distance": 4.953
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 68,
+    "name": "পূর্ব রায়ভোগ মাধ্যমিক বিদ্যালয়, রায়ভোগ",
+    "lat": 22.09777,
+    "lon": 90.05311,
+    "distance": 2.173
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 69,
+    "name": "নলী  চড়কগাছিয়া সরকারি প্রাথমিক বিদ্যালয়, নলী চড়কগাছিয়া",
+    "lat": 22.09065,
+    "lon": 90.0409,
+    "distance": 2.781
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 70,
+    "name": "নলী  মুসলিম উচ্চ মাধ্যমিক বিদ্যালয়, নলী",
+    "lat": 22.0732,
+    "lon": 90.03966,
+    "distance": 2.957
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 75,
+    "name": "হেউলিবুনিয়া সরকারি প্রাথমিক বিদ্যালয়, হেউলিবুনিয়া",
+    "lat": 22.12317,
+    "lon": 90.0968,
+    "distance": 5.482
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 78,
+    "name": "মধ্য পাঠাকাটা সরকারি প্রাথমিক বিদ্যালয়, পাঠাকাটা",
+    "lat": 22.11181,
+    "lon": 90.0746,
+    "distance": 3.348
+  },
+  {
+    "nodal": "ঢলুয়া ইউনিয়ন পরিষদ",
+    "centerNo": 88,
+    "name": "গোলবুনিয়া সরকারি প্রাথমিক বিদ্যালয়, গোলবুনিয়া",
+    "lat": 22.05942,
+    "lon": 90.0474,
+    "distance": 3.247
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 81,
+    "name": "নিমতলী আজিজাবাদ সি.এম মাধ্যমিক বিদ্যালয় ও  সংলগ্ন নিমতলী মাইঠা সরকারি প্রাথমিক বিদ্যালয়, নিমতলী",
+    "lat": 22.09589,
+    "lon": 90.07031,
+    "distance": 5.909
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 82,
+    "name": "নলী মাইঠা সরকারি প্রাথমিক বিদ্যালয় ও সংলগ্ন নলী মাইঠা মাধ্যমিক বিদ্যালয়, নলী",
+    "lat": 22.08371,
+    "lon": 90.07158,
+    "distance": 4.694
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 83,
+    "name": "নলী মনসাতলী সরকারি প্রাথমিক বিদ্যালয়,  মনসাতলী",
+    "lat": 22.06723,
+    "lon": 90.07015,
+    "distance": 3.035
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 84,
+    "name": "এম বালিয়াতলী  ডি.এন কলেজ, বানাই",
+    "lat": 22.05295,
+    "lon": 90.06603,
+    "distance": 1.628
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 85,
+    "name": "পরীরখাল মাধ্যমিক বিদ্যালয়, পরীরখাল",
+    "lat": 22.04423,
+    "lon": 90.05155,
+    "distance": 0.161
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 86,
+    "name": "বালিয়াতলী সি টি সরকারি প্রাথমিক বিদ্যালয়, ছোট বালিয়াতলী",
+    "lat": 22.02236,
+    "lon": 90.05089,
+    "distance": 2.564
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 87,
+    "name": "বড় বালিয়াতলী সরকারি প্রাথমিক বিদ্যালয়, বড় বালিয়াতলী",
+    "lat": 22.00318,
+    "lon": 90.05098,
+    "distance": 4.694
+  },
+  {
+    "nodal": "এম বালিয়াতলী ইউনিয়ন পরিষদ",
+    "centerNo": 74,
+    "name": "আমতলী আঃ খালেক আদর্শ মাধ্যমিক বিদ্যালয়, আমতলী",
+    "lat": 22.10287,
+    "lon": 90.08596,
+    "distance": 7.264
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 89,
+    "name": "গর্জনবুনিয়া মাধ্যমিক বিদ্যালয়, গর্জনবুনিয়া",
+    "lat": 22.036,
+    "lon": 90.0245,
+    "distance": 3.069
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 90,
+    "name": "শিয়ালিয়া এম. আই. মাধ্যমিক বিদ্যালয়, শিয়ালিয়া",
+    "lat": 22.02473,
+    "lon": 90.0365,
+    "distance": 2.827
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 91,
+    "name": "বাবুগঞ্জ আদর্শ মাধ্যমিক বিদ্যালয়, বাবুগঞ্জ",
+    "lat": 22.00773,
+    "lon": 90.0275,
+    "distance": 4.916
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 92,
+    "name": "গোড়া পদ্মা সরকারি প্রাথমিক বিদ্যালয়, পদ্মা",
+    "lat": 21.99587,
+    "lon": 90.02313,
+    "distance": 6.282
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 93,
+    "name": "গাজী মাহমুদ সরকারি প্রাথমিক বিদ্যালয়, গাজী মাহমুদ",
+    "lat": 22.03191,
+    "lon": 90.00009,
+    "distance": 5.606
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 94,
+    "name": "গাজী মাহমুদ দারুচ্ছালাম দাখিল মাদ্রাসা, গাজী মাহমুদ",
+    "lat": 22.03196,
+    "lon": 89.99983,
+    "distance": 5.631
+  },
+  {
+    "nodal": "নলটোনা ইউনিয়ন পরিষদ",
+    "centerNo": 95,
+    "name": "সোনাতলা সরকারি প্রাথমিক বিদ্যালয়, সোনাতলা",
+    "lat": 22.0059,
+    "lon": 90.00414,
+    "distance": 6.642
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 53,
+    "name": "মানিকখালী বড় লবনগোলা সরকারি প্রাথমিক বিদ্যালয়, মানিকখালী",
+    "lat": 22.12489,
+    "lon": 90.14496,
+    "distance": 6.123
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 54,
+    "name": "বড় লবনগোলা সরকারি প্রাথমিক বিদ্যালয়, বড় লবনগোলা",
+    "lat": 22.13042,
+    "lon": 90.12685,
+    "distance": 6.801
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 57,
+    "name": "কামড়াবাদ সরকারি প্রাথমিক বিদ্যালয়, কামড়াবাদ",
+    "lat": 22.13678,
+    "lon": 90.18928,
+    "distance": 4.255
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 58,
+    "name": "মধ্য বুড়িরচর সরকারি প্রাথমিক বিদ্যালয়, বুড়িরচর",
+    "lat": 22.13788,
+    "lon": 90.1959,
+    "distance": 4.434
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 59,
+    "name": "সোনাখালী সরকারি প্রাথমিক বিদ্যালয়, সোনাখালী",
+    "lat": 22.1597,
+    "lon": 90.15064,
+    "distance": 2.861
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 60,
+    "name": "কেওড়াবুনিয়া মাধ্যমিক বিদ্যালয়, কেওড়াবুনিয়া",
+    "lat": 22.16888,
+    "lon": 90.14939,
+    "distance": 2.638
+  },
+  {
+    "nodal": "যুব উন্নয়ন প্রশিক্ষণ কেন্দ্র",
+    "centerNo": 61,
+    "name": "চড়কগাছিয়া ফাজিল (ডিগ্রী) মাদ্রাসা, চড়কগাছিয়া",
+    "lat": 22.16029,
+    "lon": 90.1716,
+    "distance": 1.403
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 40,
+    "name": "কে, লতাবাড়িয়া সরকারি প্রাথমিক বিদ্যালয়, লতাবাড়িয়া",
+    "lat": 22.15862,
+    "lon": 90.12443,
+    "distance": 5.403
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 41,
+    "name": "দক্ষিন লতাবাড়িয়া ইসলামিয়া দাখিল মাদ্রাসা ভোকেশনাল স্কুল বহুমুখি আশ্রায়ন কেন্দ্র, লতাবাড়িয়া",
+    "lat": 22.17293,
+    "lon": 90.16754,
+    "distance": 0.737
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 45,
+    "name": "জাঙ্গালিয়া ইসলামিয়া দাখিল মাদ্রাসা, জাঙ্গালিয়া",
+    "lat": 22.1959,
+    "lon": 90.21915,
+    "distance": 5.261
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 46,
+    "name": "আয়লা লেমুয়া সরকারি প্রাথমিক বিদ্যালয়, আয়লা",
+    "lat": 22.19751,
+    "lon": 90.19398,
+    "distance": 3.41
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 48,
+    "name": "তুলাতলা ইটবাড়িয়া সরকারি প্রাথমিক বিদ্যালয়, তুলাতলা",
+    "lat": 22.18976,
+    "lon": 90.18275,
+    "distance": 2.083
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 49,
+    "name": "ইটবাড়িয়া কদমতলা মাধ্যমিক বিদ্যালয় ও সংলগ্ন কদমতলা সরকারি প্রাথমিক বিদ্যালয়, কদমতলা",
+    "lat": 22.17124,
+    "lon": 90.19101,
+    "distance": 1.687
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 50,
+    "name": "পূর্ব কেওড়াবুনিয়া সরকারি প্রাথমিক বিদ্যালয়, পূর্ব কেওড়াবুনিয়া",
+    "lat": 22.16394,
+    "lon": 90.21023,
+    "distance": 3.784
+  },
+  {
+    "nodal": "আয়লা পাতাকাটা ইউনিয়ন পরিষদ",
+    "centerNo": 51,
+    "name": "পূর্ব কেওড়াবুনিয়া দাখিল মাদ্রাসা, পূর্ব কেওড়াবুনিয়া",
+    "lat": 22.17224,
+    "lon": 90.21201,
+    "distance": 3.843
+  }
+];
+
+    // Map init
+    const map = L.map("map").setView([22.15, 90.12], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap"
+    }).addTo(map);
+
+    let markers = [];
+    const markerByKey = new Map();
+
+    function colorForNodal(nodal) {
+      const s = String(nodal || "Unassigned");
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      const hue = h % 360;
+      return `hsl(${hue}, 70%, 45%)`;
+    }
+
+    function clearMarkers() {
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+      markerByKey.clear();
+    }
+
+    function renderMarkers(list) {
+      clearMarkers();
+      list.forEach(item => {
+        const color = colorForNodal(item.nodal);
+        const key = `${item.nodal}__${item.centerNo ?? item.name}`;
+
+        const distanceText = (item.distance === null || item.distance === undefined)
+          ? ""
+          : `<br/>দূরত্ব: ${item.distance} কিমি`;
+
+        const m = L.circleMarker([item.lat, item.lon], {
+          radius: 7,
+          color,
+          fillColor: color,
+          fillOpacity: 0.9,
+          weight: 2
+        })
+          .addTo(map)
+          .bindPopup(
+            `<b>${item.name}</b>` +
+            `<br/>ইউনিয়ন/নোডাল: ${item.nodal}` +
+            `<br/>কেন্দ্র নং: ${item.centerNo ?? ""}` +
+            distanceText +
+            `<br/><a href="https://www.google.com/maps?q=${item.lat},${item.lon}" target="_blank">Google Maps</a>`
+          );
+
+        markers.push(m);
+        markerByKey.set(key, m);
+      });
+    }
+
+    // UI
+    const nodalSelect = document.getElementById("nodalSelect");
+    const centerList = document.getElementById("centerList");
+    const searchBox = document.getElementById("searchBox");
+    const sortSelect = document.getElementById("sortSelect");
+    const fitBtn = document.getElementById("fitBtn");
+
+    const nodals = [...new Set(data.map(d => d.nodal))].sort((a,b)=>a.localeCompare(b, "bn"));
+    nodalSelect.innerHTML = `<option value="">সব ইউনিয়ন</option>` +
+      nodals.map(n => `<option value="${n}">${n}</option>`).join("");
+
+    function renderList(list) {
+      centerList.innerHTML = "";
+      list.forEach(item => {
+        const div = document.createElement("div");
+        div.className = "center-item";
+        const badge = item.centerNo ? `<span class="badge">#${item.centerNo}</span>` : "";
+        const dist = (item.distance === null || item.distance === undefined) ? "" : `দূরত্ব: ${item.distance} কিমি`;
+        div.innerHTML = `<b>${item.name}</b>${badge}` +
+          `<div class='distance'>ইউনিয়ন: ${item.nodal}${dist ? " • " + dist : ""}</div>`;
+        div.onclick = () => {
+          map.setView([item.lat, item.lon], 15);
+          const key = `${item.nodal}__${item.centerNo ?? item.name}`;
+          const m = markerByKey.get(key);
+          if (m) m.openPopup();
+        };
+        centerList.appendChild(div);
+      });
+    }
+
+    function applyFilter() {
+      const nodal = nodalSelect.value;
+      const q = searchBox.value.toLowerCase().trim();
+      const sortBy = sortSelect.value;
+
+      let filtered = data.filter(d => {
+        return (!nodal || d.nodal === nodal) &&
+               (!q || String(d.name).toLowerCase().includes(q));
+      });
+
+      // Sorting
+      if (sortBy === "distance") {
+        filtered = filtered.sort((a,b)=> {
+          const da = (a.distance === null || a.distance === undefined) ? Number.POSITIVE_INFINITY : a.distance;
+          const db = (b.distance === null || b.distance === undefined) ? Number.POSITIVE_INFINITY : b.distance;
+          return da - db;
+        });
+      } else if (sortBy === "centerNo") {
+        filtered = filtered.sort((a,b)=> (a.centerNo ?? 1e9) - (b.centerNo ?? 1e9));
+      } else {
+        filtered = filtered.sort((a,b)=> String(a.name).localeCompare(String(b.name), "bn"));
+      }
+
+      renderList(filtered);
+      renderMarkers(filtered);
+    }
+
+    function fitToBounds() {
+      if (!markers.length) return;
+      const group = L.featureGroup(markers);
+      map.fitBounds(group.getBounds().pad(0.1));
+    }
+
+    nodalSelect.onchange = applyFilter;
+    searchBox.oninput = applyFilter;
+    sortSelect.onchange = applyFilter;
+    fitBtn.onclick = fitToBounds;
+
+    // initial render
+    applyFilter();
+    fitToBounds();
+  </script>
+</body>
+</html>
